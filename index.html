@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Interactive Heatmap</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        margin: 30px;
+        background: #fafafa;
+    }
+    h2 { margin-bottom: 10px; }
+    #chart {
+        margin-top: 20px;
+    }
+    .cell {
+        stroke: #eee;
+        cursor: pointer;
+    }
+    .axis text {
+        font-size: 13px;
+    }
+    .tooltip {
+        position: absolute;
+        padding: 6px 10px;
+        background: white;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        pointer-events: none;
+        font-size: 12px;
+        display: none;
+    }
+</style>
+</head>
+<body>
+
+<h2>Interactive Heatmap for Model Performance</h2>
+
+<label><b>Select Metric:</b></label>
+<select id="metricSelect">
+    <option value="Std Acc">Std Acc</option>
+    <option value="CRR">CRR</option>
+    <option value="CRA">CRA</option>
+</select>
+
+<div id="chart"></div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const rawData = {
+  "ERM": {
+    "Std Acc": { "CIFAR100": 81.03, "CIFAR10": 94.85, "SVHN": 94.44, "MNIST": 99.37 },
+    "CRR": { "CIFAR100": 9.28, "CIFAR10": 1.25, "SVHN": 52.72, "MNIST": 26.01 },
+    "CRA": { "CIFAR100": 4.52, "CIFAR10": 1.25, "SVHN": 51.04, "MNIST": 24.96 }
+  },
+  "DA": {
+    "Std Acc": { "CIFAR100": 78.27, "CIFAR10": 94.21, "SVHN": 94.69, "MNIST": 99.42 },
+    "CRR": { "CIFAR100": 15.04, "CIFAR10": 81.08, "SVHN": 82.08, "MNIST": 85.23 },
+    "CRA": { "CIFAR100": 6.15, "CIFAR10": 76.07, "SVHN": 82.01, "MNIST": 84.12 }
+  },
+  "PGDT": {
+    "Std Acc": { "CIFAR100": 64.35, "CIFAR10": 84.38, "SVHN": 91.19, "MNIST": 99.16 },
+    "CRR": { "CIFAR100": 57.07, "CIFAR10": 87.07, "SVHN": 87.89, "MNIST": 94.65 },
+    "CRA": { "CIFAR100": 32.93, "CIFAR10": 82.9, "SVHN": 86.68, "MNIST": 94.63 }
+  },
+  "TRADES": {
+    "Std Acc": { "CIFAR100": 62.55, "CIFAR10": 80.42, "SVHN": 86.16, "MNIST": 99.1 },
+    "CRR": { "CIFAR100": 59.27, "CIFAR10": 88.54, "SVHN": 87.89, "MNIST": 94.76 },
+    "CRA": { "CIFAR100": 38.85, "CIFAR10": 78.8, "SVHN": 84.76, "MNIST": 94.61 }
+  },
+  "MART": {
+    "Std Acc": { "CIFAR100": 63.68, "CIFAR10": 81.54, "SVHN": 90.2, "MNIST": 98.94 },
+    "CRR": { "CIFAR100": 58.79, "CIFAR10": 78.9, "SVHN": 85.23, "MNIST": 94.13 },
+    "CRA": { "CIFAR100": 49.37, "CIFAR10": 72.21, "SVHN": 78.82, "MNIST": 94.09 }
+  },
+  "RS": {
+    "Std Acc": { "CIFAR100": 56.87, "CIFAR10": 89.45, "SVHN": 88.35, "MNIST": 97.16 },
+    "CRR": { "CIFAR100": 60.38, "CIFAR10": 90.0, "SVHN": 76.29, "MNIST": 87.15 },
+    "CRA": { "CIFAR100": 47.5, "CIFAR10": 87.98, "SVHN": 70.64, "MNIST": 86.29 }
+  },
+  "IBP": {
+    "Std Acc": { "CIFAR100": 39.45, "CIFAR10": 48.4, "SVHN": 73.09, "MNIST": 97.78 },
+    "CRR": { "CIFAR100": 49.34, "CIFAR10": 54.7, "SVHN": 61.94, "MNIST": 89.18 },
+    "CRA": { "CIFAR100": 29.2, "CIFAR10": 40.0, "SVHN": 57.26, "MNIST": 88.51 }
+  },
+  "PRL": {
+    "Std Acc": { "CIFAR100": 64.89, "CIFAR10": 93.82, "SVHN": 92.0, "MNIST": 99.32 },
+    "CRR": { "CIFAR100": 56.71, "CIFAR10": 90.71, "SVHN": 93.11, "MNIST": 96.03 },
+    "CRA": { "CIFAR100": 50.77, "CIFAR10": 90.63, "SVHN": 91.07, "MNIST": 95.01 }
+  },
+  "TandT": {
+    "Std Acc": { "CIFAR100": 65.56, "CIFAR10": 94.23, "SVHN": 94.79, "MNIST": 99.32 },
+    "CRR": { "CIFAR100": 62.05, "CIFAR10": 95.08, "SVHN": 93.15, "MNIST": 97.8 },
+    "CRA": { "CIFAR100": 52.07, "CIFAR10": 91.75, "SVHN": 92.81, "MNIST": 96.8 }
+  }
+};
+
+const methods = Object.keys(rawData);
+const datasets = ["CIFAR100", "CIFAR10", "SVHN", "MNIST"];
+
+const margin = { top: 80, right: 40, bottom: 20, left: 120 },
+      width = 700 - margin.left - margin.right,
+      height = 450 - margin.top - margin.bottom;
+
+const svg = d3
+  .select("#chart")
+  .append("svg")
+  .attr("width", width + margin.left + margin.right)
+  .attr("height", height + margin.top + margin.bottom)
+  .append("g")
+  .attr("transform", `translate(${margin.left},${margin.top})`);
+
+const x = d3.scaleBand().domain(datasets).range([0, width]).padding(0.05);
+const y = d3.scaleBand().domain(methods).range([0, height]).padding(0.05);
+
+svg.append("g").attr("class", "x-axis").call(d3.axisTop(x));
+svg.append("g").attr("class", "y-axis").call(d3.axisLeft(y));
+
+const tooltip = d3.select("#tooltip");
+
+/* -------------------- LEGEND --------------------- */
+const legendWidth = 220;
+const legendHeight = 12;
+
+const legendGroup = svg.append("g")
+  .attr("class", "legend")
+  .attr("transform", `translate(${(width - legendWidth)/2}, ${-40})`);
+
+legendGroup.append("text")
+  .attr("x", legendWidth/2)
+  .attr("y", -10)
+  .attr("text-anchor", "middle")
+  .style("font-size", "12px")
+  .text("Value Scale");
+/* -------------------------------------------------- */
+
+function update(metric) {
+  const flat = [];
+  methods.forEach(m => {
+    datasets.forEach(d => {
+      flat.push({ method: m, dataset: d, value: rawData[m][metric][d] });
+    });
+  });
+
+  const maxValue = d3.max(flat, d => d.value);
+  const color = d3.scaleSequential(d3.interpolateBlues).domain([0, maxValue]);
+
+  const cells = svg.selectAll(".cell").data(flat, d => d.method + d.dataset);
+
+  cells
+    .enter()
+    .append("rect")
+    .attr("class", "cell")
+    .attr("x", d => x(d.dataset))
+    .attr("y", d => y(d.method))
+    .attr("width", x.bandwidth())
+    .attr("height", y.bandwidth())
+    .style("fill", "white")
+    .style("opacity", 0)
+    .on("mousemove", (event, d) => {
+      tooltip
+        .style("left", event.pageX + 10 + "px")
+        .style("top", event.pageY + 10 + "px")
+        .style("display", "block")
+        .html(`<b>${d.method}</b><br>${d.dataset}: ${d.value}`);
+    })
+    .on("mouseleave", () => tooltip.style("display", "none"))
+    .merge(cells)
+    .transition()
+    .duration(600)
+    .style("opacity", 1)
+    .style("fill", d => color(d.value));
+
+  cells.exit().remove();
+
+  /* ------------ Update Legend Gradient -------------- */
+  const defs = svg.select("defs").empty()
+    ? svg.append("defs")
+    : svg.select("defs");
+
+  defs.selectAll("#legendGradient").remove();
+
+  const gradient = defs.append("linearGradient")
+    .attr("id", "legendGradient");
+
+  gradient.append("stop")
+      .attr("offset", "0%")
+      .attr("stop-color", color(0));
+
+  gradient.append("stop")
+      .attr("offset", "100%")
+      .attr("stop-color", color(maxValue));
+
+  legendGroup.selectAll("rect").remove();
+  legendGroup.selectAll(".legend-min").remove();
+  legendGroup.selectAll(".legend-max").remove();
+
+  legendGroup.append("rect")
+    .attr("width", legendWidth)
+    .attr("height", legendHeight)
+    .style("fill", "url(#legendGradient)")
+    .style("stroke", "#ccc");
+
+  legendGroup.append("text")
+    .attr("class", "legend-min")
+    .attr("x", 0)
+    .attr("y", legendHeight + 12)
+    .style("font-size", "12px")
+    .text("0");
+
+  legendGroup.append("text")
+    .attr("class", "legend-max")
+    .attr("x", legendWidth)
+    .attr("y", legendHeight + 12)
+    .style("text-anchor", "end")
+    .style("font-size", "12px")
+    .text(maxValue.toFixed(1));
+}
+
+/* -------------------------------------------------- */
+
+update("Std Acc");
+
+d3.select("#metricSelect").on("change", function () {
+  update(this.value);
+});
+</script>
+
+</body>
+</html>
+
